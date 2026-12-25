@@ -1,0 +1,33 @@
+{
+  "name": "synthetic-orders",
+  "allow_extra_columns": false,
+  "columns": [
+    {
+      "name": "order_id",
+      "type": "integer",
+      "unique": true
+    },
+    {
+      "name": "order_date",
+      "type": "date"
+    },
+    {
+      "name": "amount",
+      "type": "decimal"
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "allowed": [
+        "pending",
+        "completed",
+        "cancelled"
+      ]
+    },
+    {
+      "name": "confirmed",
+      "type": "boolean",
+      "nullable": true
+    }
+  ]
+}

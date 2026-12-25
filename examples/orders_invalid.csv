@@ -1,0 +1,3 @@
+order_id,order_date,amount,status,confirmed
+100,2026-02-31,NaN,unknown,yes
+100,2026-01-01,4.50,completed,true
