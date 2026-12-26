@@ -70,6 +70,114 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(run("validate", "examples/orders.json", "examples/orders_invalid.csv").returncode, 1)
         self.assertEqual(run("validate", "missing.json", "examples/orders.csv").returncode, 2)
 
+    def test_error_truncation_cap_exact_and_zero_errors(self):
+        sentinels = (
+            "SYNTH_BAD_INT_999",
+            "SYNTH_BAD_DATE_888",
+            "SYNTH_BAD_DEC_777",
+            "SYNTH_BAD_STATUS_666",
+            "SYNTH_BAD_BOOL_555",
+            "SYNTH_BAD_STATUS_444",
+        )
+        invalid_csv = self.write_csv(
+            "order_id,order_date,amount,status,confirmed\n"
+            "SYNTH_BAD_INT_999,SYNTH_BAD_DATE_888,SYNTH_BAD_DEC_777,SYNTH_BAD_STATUS_666,SYNTH_BAD_BOOL_555\n"
+            "1,2026-01-02,10.00,pending,true\n"
+            "1,2026-01-03,12.50,SYNTH_BAD_STATUS_444,false\n"
+        )
+
+        # Violations exceed a small positive cap: full count kept, stored list capped.
+        capped = validate(self.doc, invalid_csv, max_errors=3)
+        self.assertFalse(capped["valid"])
+        self.assertEqual(capped["rows_checked"], 3)
+        self.assertEqual(capped["error_count"], 7)
+        self.assertEqual(len(capped["errors"]), 3)
+        self.assertTrue(capped["truncated"])
+        self.assertEqual([e["column"] for e in capped["errors"]], ["order_id", "order_date", "amount"])
+        capped_json = json.dumps(capped)
+        for raw_value in sentinels:
+            self.assertNotIn(raw_value, capped_json)
+
+        # Violations match the cap exactly: not truncated.
+        exact = validate(self.doc, invalid_csv, max_errors=7)
+        self.assertFalse(exact["valid"])
+        self.assertEqual(exact["error_count"], 7)
+        self.assertEqual(len(exact["errors"]), 7)
+        self.assertFalse(exact["truncated"])
+        exact_json = json.dumps(exact)
+        for raw_value in sentinels:
+            self.assertNotIn(raw_value, exact_json)
+
+        # Zero errors: valid and not truncated.
+        valid_csv = self.root / "valid.csv"
+        valid_csv.write_text(
+            "order_id,order_date,amount,status,confirmed\n"
+            "10,2026-01-01,25.50,pending,true\n"
+            "11,2026-01-02,30.00,completed,\n",
+            encoding="utf-8",
+        )
+        clean = validate(self.doc, valid_csv, max_errors=2)
+        self.assertTrue(clean["valid"])
+        self.assertEqual(clean["rows_checked"], 2)
+        self.assertEqual(clean["error_count"], 0)
+        self.assertEqual(clean["errors"], [])
+        self.assertFalse(clean["truncated"])
+
+    def test_cli_error_truncation_and_redaction(self):
+        sentinels = (
+            "SYNTH_BAD_INT_999",
+            "SYNTH_BAD_DATE_888",
+            "SYNTH_BAD_DEC_777",
+            "SYNTH_BAD_STATUS_666",
+            "SYNTH_BAD_BOOL_555",
+            "SYNTH_BAD_STATUS_444",
+        )
+        invalid_csv = self.write_csv(
+            "order_id,order_date,amount,status,confirmed\n"
+            "SYNTH_BAD_INT_999,SYNTH_BAD_DATE_888,SYNTH_BAD_DEC_777,SYNTH_BAD_STATUS_666,SYNTH_BAD_BOOL_555\n"
+            "1,2026-01-02,10.00,pending,true\n"
+            "1,2026-01-03,12.50,SYNTH_BAD_STATUS_444,false\n"
+        )
+        valid_csv = self.root / "valid.csv"
+        valid_csv.write_text(
+            "order_id,order_date,amount,status,confirmed\n"
+            "10,2026-01-01,25.50,pending,true\n",
+            encoding="utf-8",
+        )
+
+        def run(*args):
+            return subprocess.run([sys.executable, "contractkit.py", *args], capture_output=True, text=True)
+
+        capped = run("validate", "examples/orders.json", str(invalid_csv), "--max-errors", "2")
+        self.assertEqual(capped.returncode, 1)
+        payload = json.loads(capped.stdout)
+        self.assertFalse(payload["valid"])
+        self.assertEqual(payload["error_count"], 7)
+        self.assertEqual(len(payload["errors"]), 2)
+        self.assertTrue(payload["truncated"])
+        for raw_value in sentinels:
+            self.assertNotIn(raw_value, capped.stdout)
+            self.assertNotIn(raw_value, capped.stderr)
+
+        exact = run("validate", "examples/orders.json", str(invalid_csv), "--max-errors", "7")
+        self.assertEqual(exact.returncode, 1)
+        exact_payload = json.loads(exact.stdout)
+        self.assertEqual(exact_payload["error_count"], 7)
+        self.assertEqual(len(exact_payload["errors"]), 7)
+        self.assertFalse(exact_payload["truncated"])
+
+        clean = run("validate", "examples/orders.json", str(valid_csv), "--max-errors", "2")
+        self.assertEqual(clean.returncode, 0)
+        clean_payload = json.loads(clean.stdout)
+        self.assertTrue(clean_payload["valid"])
+        self.assertEqual(clean_payload["error_count"], 0)
+        self.assertEqual(clean_payload["errors"], [])
+        self.assertFalse(clean_payload["truncated"])
+
+        non_positive = run("validate", "examples/orders.json", str(valid_csv), "--max-errors", "0")
+        self.assertEqual(non_positive.returncode, 2)
+        self.assertIn("--max-errors must be positive", non_positive.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
