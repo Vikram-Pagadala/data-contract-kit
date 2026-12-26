@@ -1,0 +1,7 @@
+{
+  "name": "synthetic-status",
+  "allow_extra_columns": false,
+  "columns": [
+    {"name": "status", "type": "string", "allowed": ["pending", "completed"]}
+  ]
+}

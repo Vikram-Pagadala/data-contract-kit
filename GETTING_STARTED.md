@@ -70,7 +70,19 @@ python contractkit.py diff examples/orders.json examples/orders_v2.json
 
 Expected compatible result (exit code 0): `status` has additive change, `allowed values expanded`. V2 accepts cancelled orders in addition to the previous statuses.
 
-To explore breaking changes, copy the existing JSON to a new local file and remove one accepted status or change a required column's type. Compare the previous version with your modified version.
+For a smaller comparison, use [the baseline contract](examples/compatibility_old.json), [the additive revision](examples/compatibility_additive.json) and [the breaking revision](examples/compatibility_breaking.json). Each revision changes only one rule relative to the baseline.
+
+```sh
+python contractkit.py diff examples/compatibility_old.json examples/compatibility_additive.json
+python contractkit.py diff examples/compatibility_old.json examples/compatibility_breaking.json
+```
+
+| Comparison | `compatible` | Change | Exit code |
+| --- | --- | --- | --- |
+| Old → additive | `true` | `status` (additive): allowed values expanded | 0 |
+| Old → breaking | `false` | `note` (breaking): added required header (even nullable columns require a header) | 1 |
+
+The additive revision accepts every previously allowed status and also accepts `cancelled`. The breaking revision accepts an empty `note` value, but requires the `note` column name in the CSV header. A CSV with just the old `status` header is no longer valid. Reversing the additive comparison is also breaking because the original contract rejects `cancelled`.
 
 Compatibility is evaluated from existing producers: it asks whether old accepted inputs remain acceptable under the new contract. Adding a new header, even when nullable, is considered breaking because an older CSV lacks that header. This does not guarantee downstream business-semantic compatibility.
 
